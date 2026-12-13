@@ -2,6 +2,9 @@
 
 Compare attributes across sheets from two Excel files (`.xls` / `.xlsx`) strictly client-side in the browser, deployable on **Cloudflare Pages** or **self-hosted on any VPS via Docker** behind a shared-password gate.
 
+![01](./img/01.png)
+![02](./img/02.png)
+
 ## Features
 
 - **100% Client-Side Parsing:** Excel files are parsed locally via SheetJS (`xlsx`) and never uploaded to a server.
