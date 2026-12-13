@@ -1,0 +1,10 @@
+# Copy this file to .dev.vars for local testing with `wrangler pages dev dist`
+# NEVER commit .dev.vars to version control.
+
+# Optional: Shared password required to unlock the app.
+# Leave unset/empty to allow anonymous access without a login screen.
+APP_PASSWORD=change-me-local-password
+
+# Required only when APP_PASSWORD is set:
+# Random secret (>= 32 chars) used to sign HttpOnly session cookies with HMAC-SHA256
+SESSION_SECRET=replace-with-a-long-random-secret-key-at-least-32-chars
