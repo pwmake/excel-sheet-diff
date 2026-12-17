@@ -1,0 +1,111 @@
+name: Create release on merged pull request
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository and tags
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+
+      - name: Determine next version
+        id: version
+        env:
+          PR_BODY: ${{ toJSON(github.event.pull_request.body) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          body = json.loads(os.environ["PR_BODY"]) or ""
+          section = re.search(
+              r"^##[ \t]+Type of Change[ \t]*\r?\n(.*?)(?=^##[ \t]|\Z)",
+              body,
+              re.IGNORECASE | re.MULTILINE | re.DOTALL,
+          )
+          if not section:
+              raise SystemExit("The PR body is missing the Type of Change section.")
+
+          options = {
+              "Breaking Change": "major",
+              "Features": "minor",
+              "Patch / Bug fix": "patch",
+              "Documents / Build / Test": None,
+          }
+          selected = []
+          for line in section.group(1).splitlines():
+              checkbox = re.fullmatch(
+                  r"[ \t]*-[ \t]+\[([xX ])\][ \t]*(.+?)[ \t]*", line
+              )
+              if checkbox and checkbox.group(1).lower() == "x":
+                  option = checkbox.group(2)
+                  if option in options:
+                      selected.append(option)
+
+          if len(selected) != 1:
+              raise SystemExit(
+                  "Select exactly one option in the PR's Type of Change section."
+              )
+
+          bump = options[selected[0]]
+          if bump is None:
+              print("Documentation, build, and test changes do not create a release.")
+              with open(
+                  os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8"
+              ) as output:
+                  output.write("release=false\n")
+              raise SystemExit(0)
+
+          versions = []
+          for tag in subprocess.check_output(
+              ["git", "tag", "--list"], text=True
+          ).splitlines():
+              match = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?", tag)
+              if match:
+                  versions.append(
+                      ((int(match.group(1)), int(match.group(2)),
+                        int(match.group(3) or 0)), tag)
+                  )
+
+          if not versions:
+              raise SystemExit("No existing vMAJOR.MINOR[.PATCH] tag found.")
+
+          (major, minor, patch), previous_tag = max(versions)
+          if bump == "major":
+              major, minor, patch = major + 1, 0, 0
+          elif bump == "minor":
+              major, minor, patch = major, minor + 1, 0
+          else:
+              major, minor, patch = major, minor, patch + 1
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("release=true\n")
+              output.write(f"tag=v{major}.{minor}.{patch}\n")
+              output.write(f"previous_tag={previous_tag}\n")
+          PY
+
+      - name: Create GitHub release and version tag
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
+          TARGET_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            --target "$TARGET_SHA" \
+            --title "$RELEASE_TAG" \
+            --generate-notes \
+            --notes-start-tag "$PREVIOUS_TAG"
